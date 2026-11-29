@@ -1,0 +1,35 @@
+{
+  "name": "bud-browser-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A browser AI agent popup for Ollama and OpenAI-compatible servers.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:firefox": "node scripts/build.mjs firefox",
+    "build:chrome": "node scripts/build.mjs chrome",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dompurify": "^3.3.0",
+    "marked": "^17.0.1",
+    "webextension-polyfill": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/firefox-webext-browser": "^143.0.0",
+    "@types/webextension-polyfill": "^0.12.6",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Leek-AI/Bud.git"
+  },
+  "homepage": "https://github.com/Leek-AI/Bud#readme",
+  "bugs": {
+    "url": "https://github.com/Leek-AI/Bud/issues"
+  },
+  "engines": {
+    "node": ">=20.11"
+  }
+}
