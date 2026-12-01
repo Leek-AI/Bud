@@ -7,10 +7,13 @@ import type {
   ModelInfo,
   PopupCommand,
   Session,
+  ThemePreference,
   ToolCall,
 } from '../shared/types';
 import { FEATURED_MODELS, modelDisplayName } from '../shared/featured-models';
+import { DEFAULT_MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS, STORAGE_KEYS } from '../shared/constants';
 import { toolActionLabel } from '../shared/tool-defs';
+import { normalizeThemePreference } from '../shared/utils';
 import { escapeHtml, renderMarkdown } from './markdown';
 import './styles.css';
 
@@ -113,7 +116,41 @@ const ICONS = {
   compass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.4 5.6L8 16l2.4-5.6L16 8Z"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L8 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-4l-1.5-3Z"/><circle cx="12" cy="13" r="4"/></svg>',
   tools: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4 2-2.2Z"/></svg>',
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>',
+  moon: '<svg viewBox="0 0 24 24"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>',
+  monitor: '<svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
 };
+
+const systemThemeQuery = window.matchMedia('(prefers-color-scheme: light)');
+let themePreference: ThemePreference = 'system';
+
+function resolveTheme(theme: ThemePreference): 'light' | 'dark' {
+  if (theme === 'system') return systemThemeQuery.matches ? 'light' : 'dark';
+  return theme;
+}
+
+function applyTheme(theme: ThemePreference): void {
+  themePreference = theme;
+  const resolved = resolveTheme(theme);
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.style.setProperty('color-scheme', resolved);
+}
+
+applyTheme('system');
+systemThemeQuery.addEventListener('change', () => {
+  if (themePreference === 'system') applyTheme('system');
+});
+
+async function preloadStoredTheme(): Promise<void> {
+  try {
+    const stored = await browser.storage.local.get(STORAGE_KEYS.settings) as Record<string, unknown>;
+    if (state.snapshot) return;
+    const settings = stored[STORAGE_KEYS.settings] as { theme?: unknown } | undefined;
+    applyTheme(normalizeThemePreference(settings?.theme));
+  } catch {
+    // Keep the system theme if the saved setting cannot be read.
+  }
+}
 
 function compact(value: number): string {
   const number = Math.max(0, Math.round(value || 0));
@@ -296,6 +333,7 @@ function applySnapshot(snapshot: AppSnapshot): void {
   const newMessages = snapshot.session?.messages.slice(previousCount) ?? [];
   const hasNewUserMessage = newMessages.some((message) => message.role === 'user');
   state.snapshot = snapshot;
+  applyTheme(snapshot.settings.theme);
   if (sessionChanged) {
     messageViews.clear();
     if (streamRenderTimer) {
@@ -311,7 +349,7 @@ function applySnapshot(snapshot: AppSnapshot): void {
   renderChat(sessionChanged || hasNewUserMessage);
   updateStatusBar();
   updateThinkingHeaders();
-  if (state.openPanel && state.openPanel !== 'settings') {
+  if (state.openPanel && (state.openPanel !== 'settings' || !previous)) {
     renderSheet();
   }
 }
@@ -991,11 +1029,28 @@ function renderHistorySheet(): void {
   `;
 }
 
+function renderThemeOptions(current: ThemePreference): string {
+  const options: Array<{ value: ThemePreference; label: string; icon: string }> = [
+    { value: 'system', label: 'System', icon: ICONS.monitor },
+    { value: 'light', label: 'Light', icon: ICONS.sun },
+    { value: 'dark', label: 'Dark', icon: ICONS.moon },
+  ];
+  return options.map((option) => `
+    <label class="theme-option">
+      <input type="radio" name="theme" value="${option.value}" ${option.value === current ? 'checked' : ''}>
+      <span class="theme-option-body">${option.icon}<span>${option.label}</span></span>
+    </label>
+  `).join('');
+}
+
 function renderSettingsSheet(): void {
   const snapshot = state.snapshot;
   const settings = snapshot?.settings;
   const model = snapshot?.selectedModel;
+  const theme = settings?.theme ?? 'system';
+  const toolRounds = settings?.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
   const presets = [8192, 16384, 32768, 65536, 131072];
+  const toolRoundPresets = [16, 32, 64, 128];
   const caps = model?.capabilities ?? [];
   const contextHint = model?.contextLength
     ? `Model reports ${model.contextLength.toLocaleString()} native context tokens.`
@@ -1006,8 +1061,15 @@ function renderSettingsSheet(): void {
   ].join('');
 
   sheet.innerHTML = `
-    ${sheetHeader('Settings', 'Connection and context window')}
+    ${sheetHeader('Settings', 'Appearance, connection, and limits')}
     <form class="sheet-body" id="settingsForm">
+      <div class="field">
+        <label>Appearance <small>theme</small></label>
+        <div class="theme-options" role="radiogroup" aria-label="Appearance theme">
+          ${renderThemeOptions(theme)}
+        </div>
+        <p class="field-hint">System follows your browser’s light or dark preference.</p>
+      </div>
       <div class="field">
         <label for="baseUrlInput">Server URL <small>OpenAI-compatible base</small></label>
         <input id="baseUrlInput" name="baseUrl" type="url" value="${escapeHtml(settings?.baseUrl ?? '')}" spellcheck="false" autocomplete="off" required>
@@ -1020,6 +1082,14 @@ function renderSettingsSheet(): void {
           ${presets.map((value) => `<button class="preset" type="button" data-action="setCtx" data-value="${value}">${compact(value)}</button>`).join('')}
         </div>
         <p class="field-hint">${escapeHtml(contextHint)} Applied through Ollama’s native API. Default is 131,072.</p>
+      </div>
+      <div class="field">
+        <label for="maxToolRoundsInput">Max tool rounds <small>per response</small></label>
+        <input id="maxToolRoundsInput" name="maxToolRounds" type="number" min="1" max="${MAX_TOOL_ROUNDS}" step="1" value="${toolRounds}" required>
+        <div class="preset-row">
+          ${toolRoundPresets.map((value) => `<button class="preset" type="button" data-action="setToolRounds" data-value="${value}">${value}</button>`).join('')}
+        </div>
+        <p class="field-hint">How many tool-call rounds the agent can run in one response. Raise this for long research tasks. Default is ${DEFAULT_MAX_TOOL_ROUNDS}.</p>
       </div>
       <div class="info-card">
         <div class="info-card-title"><span class="status-dot ${snapshot?.modelsError ? 'error' : ''}"></span>${escapeHtml(model?.id ?? settings?.model ?? 'No model selected')}</div>
@@ -1093,6 +1163,11 @@ function handleSheetClick(event: Event): void {
       if (input && target.dataset.value) input.value = target.dataset.value;
       break;
     }
+    case 'setToolRounds': {
+      const input = sheet.querySelector<HTMLInputElement>('#maxToolRoundsInput');
+      if (input && target.dataset.value) input.value = target.dataset.value;
+      break;
+    }
     default:
       break;
   }
@@ -1105,6 +1180,8 @@ function handleSheetSubmit(event: Event): void {
   const formData = new FormData(form);
   const baseUrl = String(formData.get('baseUrl') ?? '').trim();
   const numCtx = Number(formData.get('numCtx'));
+  const maxToolRounds = Number(formData.get('maxToolRounds'));
+  const theme = normalizeThemePreference(formData.get('theme'));
   if (!baseUrl) {
     showToast('Enter a server URL.', true);
     return;
@@ -1113,7 +1190,19 @@ function handleSheetSubmit(event: Event): void {
     showToast('NUM_CTX must be between 512 and 1,048,576.', true);
     return;
   }
-  command({ type: 'setSettings', patch: { baseUrl, numCtx: Math.round(numCtx) } });
+  if (!Number.isFinite(maxToolRounds) || maxToolRounds < 1 || maxToolRounds > MAX_TOOL_ROUNDS) {
+    showToast(`Max tool rounds must be between 1 and ${MAX_TOOL_ROUNDS}.`, true);
+    return;
+  }
+  command({
+    type: 'setSettings',
+    patch: {
+      baseUrl,
+      numCtx: Math.round(numCtx),
+      maxToolRounds: Math.round(maxToolRounds),
+      theme,
+    },
+  });
   closePanel();
   showToast('Settings saved.');
 }
@@ -1176,6 +1265,13 @@ function bindStaticEvents(): void {
     const results = sheet.querySelector<HTMLElement>('#modelResults');
     if (results) results.innerHTML = renderModelResults();
   });
+  sheet.addEventListener('change', (event) => {
+    const target = event.target as HTMLInputElement;
+    if (target.name !== 'theme') return;
+    const theme = normalizeThemePreference(target.value);
+    applyTheme(theme);
+    command({ type: 'setSettings', patch: { theme } });
+  });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && state.openPanel) closePanel();
   });
@@ -1187,6 +1283,7 @@ function boot(): void {
   renderConnectionState();
   renderComposerState();
   updateStatusBar();
+  void preloadStoredTheme();
   connectPort();
   statusTimer = window.setInterval(() => {
     updateStatusBar();

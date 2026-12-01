@@ -90,10 +90,14 @@ export interface ModelInfo {
   family?: string;
 }
 
+export type ThemePreference = 'system' | 'light' | 'dark';
+
 export interface Settings {
   baseUrl: string;
   model: string;
   numCtx: number;
+  maxToolRounds: number;
+  theme: ThemePreference;
 }
 
 export interface RunningState {

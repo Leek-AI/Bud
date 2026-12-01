@@ -1,5 +1,11 @@
-import { DEFAULT_BASE_URL, DEFAULT_NUM_CTX } from './constants';
-import type { ChatMessage, Settings, Usage } from './types';
+import {
+  DEFAULT_BASE_URL,
+  DEFAULT_MAX_TOOL_ROUNDS,
+  DEFAULT_NUM_CTX,
+  DEFAULT_THEME,
+  MAX_TOOL_ROUNDS,
+} from './constants';
+import type { ChatMessage, Settings, ThemePreference, Usage } from './types';
 
 export function uid(prefix = ''): string {
   const random = typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -29,13 +35,24 @@ export function rootUrlFromBase(baseUrl: string): string {
   return normalizeBaseUrl(baseUrl).replace(/\/v1$/i, '');
 }
 
+export function normalizeThemePreference(value: unknown): ThemePreference {
+  return value === 'light' || value === 'dark' ? value : DEFAULT_THEME;
+}
+
 export function normalizeSettings(input: Partial<Settings> | null | undefined): Settings {
   const raw = input ?? {};
   const parsedCtx = Number(raw.numCtx ?? DEFAULT_NUM_CTX);
+  const parsedToolRounds = Number(raw.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS);
   return {
     baseUrl: normalizeBaseUrl(String(raw.baseUrl ?? DEFAULT_BASE_URL)),
     model: String(raw.model ?? '').trim() || 'lfm3-vl:2b',
     numCtx: Math.round(clamp(Number.isFinite(parsedCtx) ? parsedCtx : DEFAULT_NUM_CTX, 512, 1_048_576)),
+    maxToolRounds: Math.round(clamp(
+      Number.isFinite(parsedToolRounds) ? parsedToolRounds : DEFAULT_MAX_TOOL_ROUNDS,
+      1,
+      MAX_TOOL_ROUNDS,
+    )),
+    theme: normalizeThemePreference(raw.theme),
   };
 }
 

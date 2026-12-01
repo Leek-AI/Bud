@@ -1,7 +1,6 @@
 import browser from 'webextension-polyfill';
 import {
   DEFAULT_BASE_URL,
-  DEFAULT_MAX_TOOL_ROUNDS,
   DEFAULT_MODEL,
   LEGACY_DEFAULT_BASE_URL,
   STORAGE_KEYS,
@@ -465,6 +464,7 @@ export class BudEngine {
     const modelInfo = this.selectedModel;
     const tools = toolsForModel(modelInfo);
     const hasTools = tools.length > 0;
+    const maxToolRounds = this.settings.maxToolRounds;
     let currentAssistant: ChatMessage | null = null;
     let round = 0;
     let toolLimitReached = false;
@@ -550,9 +550,9 @@ export class BudEngine {
           await this.executeTools(session, result.toolCalls, turn, controller);
           if (controller.signal.aborted) break;
           round += 1;
-          if (round >= DEFAULT_MAX_TOOL_ROUNDS) {
+          if (round >= maxToolRounds) {
             toolLimitReached = true;
-            this.notify(`Stopped after ${DEFAULT_MAX_TOOL_ROUNDS} tool rounds to prevent an endless loop.`);
+            this.notify(`Reached the ${maxToolRounds}-round tool limit. Raise it in Settings for longer tasks.`);
             break;
           }
           continue;
@@ -593,7 +593,7 @@ export class BudEngine {
       turn.elapsedMs = Math.max(1, turn.endedAt - turn.startedAt);
       if (turn.error) turn.status = 'error';
       if (toolLimitReached && !turn.error) {
-        turn.error = `Stopped after ${DEFAULT_MAX_TOOL_ROUNDS} tool rounds.`;
+        turn.error = `Reached the ${maxToolRounds}-round tool limit. Raise it in Settings for longer tasks.`;
       }
       session.updatedAt = Date.now();
       this.stopKeepalive();

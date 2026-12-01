@@ -54,8 +54,10 @@ The Chrome build is generated and type-checked but is not covered by the Firefox
 
 Open the gear icon in the popup:
 
+- **Appearance** switches between **System**, **Light**, and **Dark**. System follows your browser's light or dark preference.
 - **Server URL** defaults to `http://localhost:11434/v1`.
 - **Context window (NUM_CTX)** defaults to `131072`.
+- **Max tool rounds** defaults to `32` (maximum `200`). Raise it for long research runs that need more tool calls.
 - The model picker loads its list from `<Server URL>/models`.
 
 Bud first probes the server root (for example `http://localhost:11434/api/version`). If Ollama's native API is available, chat runs through `/api/chat` with `options.num_ctx`; model discovery still uses the configured `/v1/models` endpoint. This is necessary because Ollama's OpenAI-compatible endpoint does not apply `num_ctx`.
